@@ -27,7 +27,10 @@ alias dbp="dev cd business-platform"
 alias dshop="dev cd shopify"
 alias dweb="dev cd web"
 alias dbo="dev cd bourgeois"
-alias claude="~/.local/bin/claude"
+# Pin claude to the native install only where one exists (devbook). On Omarchy
+# claude comes from PATH (the agent-accounts wrapper, then /usr/bin/claude), and
+# -x is false for a dangling symlink, so a stale ~/.local/bin/claude is skipped.
+[[ -x ~/.local/bin/claude ]] && alias claude="~/.local/bin/claude"
 alias python="python3"
 alias pip="pip3"
 alias wl="wt list"

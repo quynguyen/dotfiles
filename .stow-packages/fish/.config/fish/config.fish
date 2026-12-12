@@ -67,7 +67,9 @@ alias dbp "dev cd business-platform"
 alias dshop "dev cd shopify"
 alias dweb "dev cd web"
 alias dbo "dev cd bourgeois"
-alias claude "~/.claude/local/claude"
+# Only pin claude where that install exists; otherwise let PATH resolve it
+# (on Omarchy: the agent-accounts wrapper, then /usr/bin/claude).
+test -x ~/.claude/local/claude; and alias claude "~/.claude/local/claude"
 
 # Fish-specific config editing aliases
 alias nf "nvim ~/.config/fish/config.fish"
