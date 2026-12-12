@@ -23,6 +23,60 @@ DOTFILES_OWNED_DIRS=(
     .config/nvim
 )
 
+# Target-relative directories that must stay REAL directories, never a folded
+# symlink into the package. Tools write login tokens, caches and logs beside
+# their config; if the whole directory is a symlink, those land inside this
+# repo, one `git add -A` away from being pushed. Kept real, stow links only the
+# files the package ships and runtime state stays in $HOME.
+DOTFILES_UNFOLDED_DIRS=(
+    .gemini   # Gemini / Antigravity CLI: OAuth tokens, conversation DBs, logs
+)
+
+# unfold_dirs <package-dir> <target-dir>
+# For each DOTFILES_UNFOLDED_DIRS path the package ships: make sure the target
+# has a real directory there (replacing a folded symlink from an earlier stow
+# run), then move anything git does not track out of the package into it, so
+# state written through the old symlink follows the tool instead of being
+# stranded in the repo. Prints each path moved. Run before stow, after
+# backup_conflicts.
+unfold_dirs() {
+    local pkg="${1%/}" target="${2%/}" root d src dest entry
+    root="$(cd "$pkg/.." && pwd -P)"
+    for d in "${DOTFILES_UNFOLDED_DIRS[@]}"; do
+        src="$pkg/$d"
+        dest="$target/$d"
+        [[ -d "$src" && ! -L "$src" ]] || continue
+
+        if [[ -L "$dest" ]]; then
+            # A foreign symlink is backup_conflicts' business, not ours.
+            _stow_owned_link "$dest" "$root" || continue
+            rm -f "$dest"
+        elif [[ -e "$dest" && ! -d "$dest" ]]; then
+            continue
+        fi
+        mkdir -p "$dest"
+
+        # Without git there is no telling config from runtime state; move nothing.
+        git -C "$src" rev-parse --is-inside-work-tree >/dev/null 2>&1 || continue
+
+        # --others without --exclude-standard lists ignored files as well, and
+        # --directory collapses a wholly untracked directory into one entry.
+        while IFS= read -r -d '' entry; do
+            entry="${entry%/}"
+            [[ -n "$entry" ]] || continue
+            # Reached through a still-folded subdirectory: same file, leave it.
+            [[ "$dest/$entry" -ef "$src/$entry" ]] && continue
+            if [[ -e "$dest/$entry" || -L "$dest/$entry" ]]; then
+                echo "unfold: kept $src/$entry, $dest/$entry already exists" >&2
+                continue
+            fi
+            mkdir -p "$dest/$(dirname "$entry")"
+            mv "$src/$entry" "$dest/$entry"
+            echo "$d/$entry"
+        done < <(git -C "$src" ls-files -z --others --directory)
+    done
+}
+
 # _is_owned_dir <target-relative-path>
 _is_owned_dir() {
     local candidate="$1" d

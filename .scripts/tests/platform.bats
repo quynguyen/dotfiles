@@ -263,6 +263,112 @@ fake_cmd() {
   [[ -L "$home/.config/mise/config.toml" ]]
 }
 
+# --- unfolded directories -----------------------------------------------------
+# Paths in DOTFILES_UNFOLDED_DIRS must stay real directories in the target, so
+# tools that write login tokens and caches there cannot write into the repo.
+
+# A package inside a git repo, with one tracked config file under .gemini.
+unfold_fixture() {
+  pkg="$WORK/repo/pkgs/llm"; home="$WORK/home"
+  mkdir -p "$pkg/.gemini/skills" "$home"
+  echo ours > "$pkg/.gemini/settings.json"
+  echo skill > "$pkg/.gemini/skills/SKILL.md"
+  git -C "$WORK/repo" init -q
+  git -C "$WORK/repo" add -A
+  DOTFILES_UNFOLDED_DIRS=(.gemini)
+}
+
+@test "unfold_dirs replaces a folded symlink with a real directory" {
+  unfold_fixture
+  ln -s "$pkg/.gemini" "$home/.gemini"
+
+  run unfold_dirs "$pkg" "$home"
+  [[ "$status" -eq 0 ]]
+  [[ -d "$home/.gemini" && ! -L "$home/.gemini" ]]
+  # tracked config stays in the package for stow to link
+  [[ "$(cat "$pkg/.gemini/settings.json")" == "ours" ]]
+  [[ ! -e "$home/.gemini/settings.json" ]]
+}
+
+@test "unfold_dirs moves untracked runtime state out of the package" {
+  unfold_fixture
+  ln -s "$pkg/.gemini" "$home/.gemini"
+  mkdir -p "$pkg/.gemini/antigravity-cli/log"
+  echo secret > "$pkg/.gemini/antigravity-cli/oauth-token"
+  echo line > "$pkg/.gemini/antigravity-cli/log/cli.log"
+  echo cache > "$pkg/.gemini/skills/cache.json"
+
+  run unfold_dirs "$pkg" "$home"
+  [[ "$status" -eq 0 ]]
+  [[ ! -e "$pkg/.gemini/antigravity-cli" ]]
+  [[ "$(cat "$home/.gemini/antigravity-cli/oauth-token")" == "secret" ]]
+  [[ "$(cat "$home/.gemini/antigravity-cli/log/cli.log")" == "line" ]]
+  # an untracked file beside tracked ones moves too; the tracked one stays
+  [[ "$(cat "$home/.gemini/skills/cache.json")" == "cache" ]]
+  [[ ! -e "$pkg/.gemini/skills/cache.json" ]]
+  [[ -f "$pkg/.gemini/skills/SKILL.md" ]]
+  [[ "$output" == *".gemini/antigravity-cli"* ]]
+}
+
+@test "unfold_dirs moves ignored runtime state too" {
+  unfold_fixture
+  ln -s "$pkg/.gemini" "$home/.gemini"
+  echo 'pkgs/llm/.gemini/token' > "$WORK/repo/.gitignore"
+  echo secret > "$pkg/.gemini/token"
+
+  run unfold_dirs "$pkg" "$home"
+  [[ "$status" -eq 0 ]]
+  [[ ! -e "$pkg/.gemini/token" ]]
+  [[ "$(cat "$home/.gemini/token")" == "secret" ]]
+}
+
+@test "unfold_dirs creates the directory when the target has none" {
+  unfold_fixture
+
+  run unfold_dirs "$pkg" "$home"
+  [[ "$status" -eq 0 ]]
+  [[ -d "$home/.gemini" && ! -L "$home/.gemini" ]]
+}
+
+@test "unfold_dirs keeps what is already in a real target directory" {
+  unfold_fixture
+  mkdir -p "$home/.gemini"
+  echo theirs > "$home/.gemini/token"
+  echo stray > "$pkg/.gemini/token"
+
+  run unfold_dirs "$pkg" "$home"
+  [[ "$status" -eq 0 ]]
+  [[ "$(cat "$home/.gemini/token")" == "theirs" ]]
+  # the package copy is not clobbered or lost either
+  [[ "$(cat "$pkg/.gemini/token")" == "stray" ]]
+}
+
+@test "unfold_dirs ignores packages that do not ship the directory" {
+  unfold_fixture
+  other="$WORK/repo/pkgs/zsh"
+  mkdir -p "$other"
+
+  run unfold_dirs "$other" "$home"
+  [[ "$status" -eq 0 ]]
+  [[ -z "$output" ]]
+  [[ ! -e "$home/.gemini" ]]
+}
+
+@test "stow links tracked files into an unfolded directory" {
+  command -v stow >/dev/null || skip "stow not installed"
+  unfold_fixture
+  ln -s "$pkg/.gemini" "$home/.gemini"
+  echo secret > "$pkg/.gemini/token"
+
+  unfold_dirs "$pkg" "$home"
+  stow --target "$home" --dir "$WORK/repo/pkgs" llm
+
+  [[ -d "$home/.gemini" && ! -L "$home/.gemini" ]]
+  [[ -L "$home/.gemini/settings.json" ]]
+  [[ "$(cat "$home/.gemini/settings.json")" == "ours" ]]
+  [[ -f "$home/.gemini/token" && ! -L "$home/.gemini/token" ]]
+}
+
 # --- bash 3.2 compatibility ---------------------------------------------------
 
 # macOS ships bash 3.2.57 as /bin/bash (Apple froze it at the last GPLv2

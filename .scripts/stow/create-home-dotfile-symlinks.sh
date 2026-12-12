@@ -24,6 +24,11 @@ for pkg in $(stow_packages_for_os "$OS" "$PACKAGES_DIR"); do
 		echo "[$pkg] backed up pre-existing files to $BACKUP_DIR:"
 		echo "$moved" | sed 's/^/    /'
 	fi
+	unfolded="$(unfold_dirs "$PACKAGES_DIR/$pkg" "$HOME")"
+	if [[ -n "$unfolded" ]]; then
+		echo "[$pkg] moved runtime state out of the repo into $HOME:"
+		echo "$unfolded" | sed 's/^/    /'
+	fi
 	# -R (restow) also prunes symlinks left dangling by files that moved
 	# inside a package, e.g. mise/config.toml -> mise/conf.d/dotfiles.toml.
 	stow -R -v 1 --target ~/ --dir "$PACKAGES_DIR" "$pkg"

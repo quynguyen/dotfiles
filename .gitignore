@@ -23,3 +23,12 @@
 
 # ablate: generated config profiles and run outputs
 .stow-packages/llm/.claude/ablate/results/
+
+# ~/.gemini is kept a real directory (DOTFILES_UNFOLDED_DIRS in
+# .scripts/stow/lib.sh) so the Gemini / Antigravity CLIs write OAuth tokens,
+# conversation DBs and logs to $HOME, not here. This allowlist is the backstop:
+# anything that still lands in the package is ignored unless named below.
+.stow-packages/llm/.gemini/*
+!.stow-packages/llm/.gemini/settings.json
+!.stow-packages/llm/.gemini/extensions/
+!.stow-packages/llm/.gemini/skills/
